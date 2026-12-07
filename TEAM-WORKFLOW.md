@@ -100,10 +100,67 @@ git merge upstream/main
 
 想放弃这次合并、回到合并前的状态，在提交之前执行 `git merge --abort`。
 
-合并之后还有两点要知道：
+合并之后还有三点要知道：
 
 - 如果官方新增或改名了 skill，而你们是用 `scripts/link-skills.sh` 把 skill 链接到本机的，重新运行一次这个脚本，新的 skill 才会出现在本机。
 - 官方的文件改得越多，合并时越容易冲突。
+- 合并之后运行一次检查，确认没有技能把产物路径改回根目录。没有任何报错才可以继续：
+
+  ```bash
+  node scripts/check-crm-paths.mjs
+  ```
+
+## 团队定制：技能产物统一放在 `.crm/` 下
+
+这一版和上游开源版的区别只有一个：技能在**业务仓库**（用这些技能干活的项目）里生成的文件，不再散落在仓库根目录，全部放进 `.crm/` 目录。技能的逻辑和安装方式都没有变。
+
+### 路径对照
+
+| 产物 | 上游开源版放在 | 这一版放在 |
+| --- | --- | --- |
+| 术语表 `GLOSSARY.md` | 仓库根目录 | `.crm/GLOSSARY.md` |
+| 架构决策记录（ADR） | `docs/adr/` | `.crm/docs/adr/` |
+| 技能配置（issue tracker、术语表位置、triage 标签） | `docs/agents/` | `.crm/docs/agents/` |
+| Issue tracker：spec 和 ticket（本地 markdown 模式） | `.scratch/` | `.crm/.scratch/` |
+| 已拒绝需求的记录（`triage` 技能使用） | `.out-of-scope/` | `.crm/.out-of-scope/` |
+| 调研笔记（`research` 技能使用，仓库没有已有惯例时） | 不固定 | `.crm/docs/research/` |
+
+`AGENTS.md` 仍然在仓库根目录。它是给 Agent 看的入口，里面有一段指针指向 `.crm/docs/agents/` 下的配置。
+
+### 业务仓库长什么样
+
+```text
+<仓库>/
+├── AGENTS.md                      # 入口，含技能配置的指针
+└── .crm/                          # 整个目录提交进仓库
+    ├── GLOSSARY.md                # 术语表，用到才建
+    ├── .scratch/<feature-slug>/   # Issue tracker：spec.md、issues/
+    ├── .out-of-scope/             # 已拒绝需求的记录，用到才建
+    └── docs/
+        ├── adr/                   # ADR，用到才建
+        ├── agents/                # setup 生成的技能配置
+        └── research/              # 调研笔记
+```
+
+### 新仓库怎么起步
+
+1. 在仓库根目录建一个 `AGENTS.md`。不要再建 `CLAUDE.md` 或 `CLAUDE.local.md`，原因见常见问题。
+2. 在 Agent 里运行一次 `/setup-matt-pocock-skills`，Issue tracker 选 **Local markdown**。
+3. 其余目录不用提前建，技能用到时会自己创建。
+
+### 为什么把路径直接写进技能
+
+上游把这些文件放在仓库根目录。这一版让技能直接写明 `.crm/` 下的完整路径，没有做成可配置的项，因为技能会派出不带上下文的子代理，子代理唯一可靠拿到的信息就是技能正文。代价是每次合并上游时，这些行可能冲突。解冲突时保留 `.crm/` 前缀，然后运行上面的检查。
+
+### 发布技能包
+
+仓库目录本身就是技能包。不需要 `npm install`，不需要构建，也不能 `npm publish`（`package.json` 里是 `"private": true`）。把 `crmteam` 分支的仓库目录原样拷走即可。
+
+每次交新包之前改一次版本号，否则已经安装的人收不到更新。`package.json` 和 `.claude-plugin/plugin.json` 两处要一致，改完用下面的命令检查：
+
+```bash
+node scripts/sync-plugin-version.mjs --check
+```
 
 ## 常见问题
 
@@ -121,3 +178,11 @@ git push origin crmteam
 **`git status` 显示的是 `origin/main`，不是 `origin/crmteam`**
 
 回到「准备」一节，执行第 3 条命令。
+
+**`node scripts/check-crm-paths.mjs` 报了 `artifact path(s) outside .crm/`**
+
+合并上游时，有技能正文被改回了根目录路径。报错信息里有文件和行号。给这些路径加上 `.crm/` 前缀，再运行一次。
+
+**技能一直提示去运行 `/setup-matt-pocock-skills`，重跑了也没用**
+
+仓库里有 `CLAUDE.md` 或 `CLAUDE.local.md`，或者仓库的上级目录里有 `CLAUDE.md` 时，Claude Code 不再读 `AGENTS.md`，技能就找不到配置。删掉那个文件。确实需要保留的话，在 Claude Code 设置里把 Project instructions 改成 `claude-md-and-agents-md`。
